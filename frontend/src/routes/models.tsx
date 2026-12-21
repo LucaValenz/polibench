@@ -14,6 +14,11 @@ const columns: Column<MLModelSummary>[] = [
   { key: 'name', header: 'Name', render: (m) => m.name },
   { key: 'family', header: 'Family', render: (m) => m.family || '—' },
   {
+    key: 'hyperparams',
+    header: 'Hyperparameters',
+    render: (m) => (m.hyperparams_count > 0 ? `${m.hyperparams_count}` : '—'),
+  },
+  {
     key: 'paper',
     header: 'Paper',
     render: (m) => {
