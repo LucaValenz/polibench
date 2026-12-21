@@ -4,7 +4,7 @@ from app.models.dataset_versions import DatasetVersion
 from app.models.datasets import Dataset, TaskType, Visibility
 from app.models.experiments import Artifacts, CodeInfo, Experiment, Status
 from app.models.metrics import Direction, Metric, Split
-from app.models.ml_models import MLModel
+from app.models.ml_models import HyperparamDefinition, HyperparamType, MLModel
 from app.models.pipelines import Pipeline
 
 
@@ -52,7 +52,11 @@ async def test_create_ml_model(db):
         name="BPR-MF",
         family="matrix_factorization",
         paper_url="https://arxiv.org/abs/1205.2618",
-        hyperparams={"factors": 64, "lr": 0.01, "reg": 1e-5},
+        hyperparams_schema=[
+            HyperparamDefinition(name="factors", type=HyperparamType.INT, required=True),
+            HyperparamDefinition(name="lr", type=HyperparamType.FLOAT),
+            HyperparamDefinition(name="reg", type=HyperparamType.FLOAT),
+        ],
     )
     await model.create()
 
@@ -60,8 +64,10 @@ async def test_create_ml_model(db):
 
     assert found is not None
     assert found.name == "BPR-MF"
-    assert found.hyperparams is not None
-    assert found.hyperparams["factors"] == 64
+    assert len(found.hyperparams_schema) == 3
+    assert found.hyperparams_schema[0].name == "factors"
+    assert found.hyperparams_schema[0].type == HyperparamType.INT
+    assert found.hyperparams_schema[0].required is True
 
 
 @pytest.mark.anyio
