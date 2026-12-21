@@ -1,15 +1,21 @@
 from collections import defaultdict
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
 
 from app.models.dataset_versions import DatasetVersion
 from app.models.datasets import Dataset
-from app.models.ml_models import MLModel
+from app.models.ml_models import HyperparamDefinition, HyperparamType, MLModel
 from app.models.teams import Team
 from app.models.users import User
 from app.schemas.datasets import DatasetCreate, DatasetPublic, DatasetSummary
-from app.schemas.ml_models import MLModelCreate, MLModelPublic, MLModelSummary
+from app.schemas.ml_models import (
+    MLModelCreate,
+    MLModelPublic,
+    MLModelSummary,
+    MLModelUpdate,
+)
 
 
 async def get_dataset_by_uuid(dataset_uuid: UUID) -> Dataset:
@@ -146,17 +152,66 @@ def _dataset_to_summary(
     )
 
 
+def _infer_hyperparams_schema_from_legacy(
+    legacy_hyperparams: dict[str, Any] | None,
+) -> list[HyperparamDefinition]:
+    if not legacy_hyperparams:
+        return []
+    inferred: list[HyperparamDefinition] = []
+    for raw_key, raw_value in legacy_hyperparams.items():
+        clean_name = str(raw_key).strip()
+        if not clean_name:
+            continue
+        if isinstance(raw_value, bool):
+            param_type = HyperparamType.BOOL
+        elif isinstance(raw_value, int):
+            param_type = HyperparamType.INT
+        elif isinstance(raw_value, float):
+            param_type = HyperparamType.FLOAT
+        else:
+            param_type = HyperparamType.STRING
+        inferred.append(HyperparamDefinition(name=clean_name, type=param_type))
+    return inferred
+
+
+def _resolve_model_hyperparams_schema(model: MLModel) -> list[HyperparamDefinition]:
+    if model.hyperparams_schema:
+        return model.hyperparams_schema
+    return _infer_hyperparams_schema_from_legacy(model.hyperparams)
+
+
 async def create_ml_model(data: MLModelCreate, current_user: User) -> MLModelPublic:
     model = MLModel(
         name=data.name,
         family=data.family,
         paper_url=data.paper_url,
         implementation=data.implementation,
-        hyperparams=data.hyperparams,
+        hyperparams_schema=data.hyperparams_schema,
+        hyperparams=None,
         created_by_user_id=current_user.id,
     )
     await model.create()
     return _model_to_public(model, current_user)
+
+
+async def update_ml_model(model_uuid: UUID, data: MLModelUpdate) -> MLModelPublic:
+    model = await get_ml_model_by_uuid(model_uuid)
+    fields = data.model_fields_set
+    if "family" in fields:
+        model.family = data.family
+    if "paper_url" in fields:
+        model.paper_url = data.paper_url
+    if "implementation" in fields:
+        model.implementation = data.implementation
+    if "hyperparams_schema" in fields and data.hyperparams_schema is not None:
+        model.hyperparams_schema = data.hyperparams_schema
+        model.hyperparams = None
+    await model.save()
+
+    creator: User | None = None
+    if model.created_by_user_id is not None:
+        creator = await User.get(model.created_by_user_id)
+    return _model_to_public(model, creator)
 
 
 async def list_ml_models() -> list[MLModelSummary]:
@@ -170,7 +225,10 @@ def get_ml_model_public(model: MLModel, creator: User | None = None) -> MLModelP
 
 async def get_ml_model_public_by_uuid(model_uuid: UUID) -> MLModelPublic:
     model = await get_ml_model_by_uuid(model_uuid)
-    return _model_to_public(model)
+    creator: User | None = None
+    if model.created_by_user_id is not None:
+        creator = await User.get(model.created_by_user_id)
+    return _model_to_public(model, creator)
 
 
 def _model_to_public(model: MLModel, creator: User | None = None) -> MLModelPublic:
@@ -180,7 +238,7 @@ def _model_to_public(model: MLModel, creator: User | None = None) -> MLModelPubl
         family=model.family,
         paper_url=model.paper_url,
         implementation=model.implementation,
-        hyperparams=model.hyperparams,
+        hyperparams_schema=_resolve_model_hyperparams_schema(model),
         created_by_user_uuid=creator.uuid if creator else None,
         created_at=model.created_at,
     )
@@ -192,4 +250,5 @@ def _model_to_summary(model: MLModel) -> MLModelSummary:
         name=model.name,
         family=model.family,
         paper_url=model.paper_url,
+        hyperparams_count=len(_resolve_model_hyperparams_schema(model)),
     )
