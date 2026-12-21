@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { MLModelCreate, MLModelPublic, MLModelSummary } from '../models'
+import type { MLModelCreate, MLModelPublic, MLModelSummary, MLModelUpdate } from '../models'
 
 const API_URL = import.meta.env.VITE_BACKEND_API_URL
 
@@ -16,6 +16,11 @@ class MLModelService {
 
   async create(data: MLModelCreate): Promise<MLModelPublic> {
     const response = await axios.post(API_URL + 'ml-models', data)
+    return response.data
+  }
+
+  async update(uuid: string, data: MLModelUpdate): Promise<MLModelPublic> {
+    const response = await axios.patch(API_URL + `ml-models/${uuid}`, data)
     return response.data
   }
 }
