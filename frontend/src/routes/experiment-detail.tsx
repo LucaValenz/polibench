@@ -114,7 +114,7 @@ export default function ExperimentDetail() {
 
       {experiment.training_config && Object.keys(experiment.training_config).length > 0 && (
         <section className='detail-section'>
-          <h2 className='detail-section__title'>Training config</h2>
+          <h2 className='detail-section__title'>Hyperparameters (Training config)</h2>
           <div className='detail-grid'>
             {Object.entries(experiment.training_config).map(([key, val]) => (
               <div key={key} className='detail-field'>
