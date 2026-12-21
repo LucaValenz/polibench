@@ -43,7 +43,7 @@ from app.models.datasets import Dataset, TaskType, Visibility
 from app.models.experiments import Experiment, Status
 from app.models.metric_import_jobs import ImportStatus, MetricImportJob
 from app.models.metrics import Direction, Metric, Split
-from app.models.ml_models import MLModel
+from app.models.ml_models import HyperparamDefinition, HyperparamType, MLModel
 from app.models.pipelines import Pipeline, PipelineStatus
 from app.models.resources import Resource
 from app.models.sources import Source
@@ -115,7 +115,7 @@ class ModelFixture:
     owner: str = "admin"
     paper_url: str | None = None
     implementation: str | None = None
-    hyperparams: dict[str, Any] | None = None
+    hyperparams_schema: list[HyperparamDefinition] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -672,7 +672,33 @@ MODEL_FIXTURES_MINIMAL = [
         owner="admin",
         paper_url="https://arxiv.org/abs/2002.02126",
         implementation="https://github.com/gusye1234/LightGCN-PyTorch",
-        hyperparams={"embedding_dim": 64, "n_layers": 3, "learning_rate": 0.001},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="embedding_dim",
+                type=HyperparamType.INT,
+                description="Dimensionality of user and item embeddings",
+            ),
+            HyperparamDefinition(
+                name="n_layers",
+                type=HyperparamType.INT,
+                description="Number of graph convolution layers",
+            ),
+            HyperparamDefinition(
+                name="learning_rate",
+                type=HyperparamType.FLOAT,
+                description="Optimizer learning rate",
+            ),
+            HyperparamDefinition(
+                name="batch_size",
+                type=HyperparamType.INT,
+                description="Training mini-batch size",
+            ),
+            HyperparamDefinition(
+                name="epochs",
+                type=HyperparamType.INT,
+                description="Number of training epochs",
+            ),
+        ],
     )
 ]
 
@@ -684,7 +710,23 @@ MODEL_FIXTURES_DEMO = [
         owner="researcher",
         paper_url="https://arxiv.org/abs/1205.2618",
         implementation="https://github.com/guoyang9/BPR-pytorch",
-        hyperparams={"embedding_dim": 64, "learning_rate": 0.001, "reg": 0.0001},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="embedding_dim",
+                type=HyperparamType.INT,
+                description="Latent factor dimensionality",
+            ),
+            HyperparamDefinition(
+                name="learning_rate",
+                type=HyperparamType.FLOAT,
+                description="Optimizer learning rate",
+            ),
+            HyperparamDefinition(
+                name="reg",
+                type=HyperparamType.FLOAT,
+                description="L2 regularization coefficient",
+            ),
+        ],
     ),
     ModelFixture(
         name="SVD",
@@ -692,7 +734,23 @@ MODEL_FIXTURES_DEMO = [
         owner="researcher",
         paper_url="https://dl.acm.org/doi/10.1145/1401890.1401944",
         implementation="https://surpriselib.com",
-        hyperparams={"n_factors": 128, "learning_rate": 0.005, "reg": 0.01},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="n_factors",
+                type=HyperparamType.INT,
+                description="Number of latent factors",
+            ),
+            HyperparamDefinition(
+                name="learning_rate",
+                type=HyperparamType.FLOAT,
+                description="Optimizer learning rate",
+            ),
+            HyperparamDefinition(
+                name="reg",
+                type=HyperparamType.FLOAT,
+                description="Regularization term",
+            ),
+        ],
     ),
     ModelFixture(
         name="UserKNN",
@@ -700,14 +758,36 @@ MODEL_FIXTURES_DEMO = [
         owner="researcher2",
         paper_url="https://dl.acm.org/doi/10.1145/371920.372071",
         implementation="https://surpriselib.com",
-        hyperparams={"k": 80, "sim": "cosine", "shrinkage": 100},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="k",
+                type=HyperparamType.INT,
+                description="Number of nearest neighbors",
+            ),
+            HyperparamDefinition(
+                name="sim",
+                type=HyperparamType.STRING,
+                description="Similarity function (e.g. cosine, pearson)",
+            ),
+            HyperparamDefinition(
+                name="shrinkage",
+                type=HyperparamType.FLOAT,
+                description="Similarity shrinkage factor",
+            ),
+        ],
     ),
     ModelFixture(
         name="PopRank",
         family="baseline",
         owner="admin",
         implementation="https://example.org/models/poprank",
-        hyperparams={"strategy": "global_popularity"},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="strategy",
+                type=HyperparamType.STRING,
+                description="Popularity aggregation strategy",
+            ),
+        ],
     ),
 ]
 
@@ -718,7 +798,13 @@ MODEL_FIXTURES_EDGE = [
         family="baseline",
         owner="admin",
         implementation="https://example.org/models/random-baseline",
-        hyperparams={"sampling": "uniform", "seed": 123},
+        hyperparams_schema=[
+            HyperparamDefinition(
+                name="sampling",
+                type=HyperparamType.STRING,
+                description="Sampling distribution",
+            ),
+        ],
     ),
 ]
 
@@ -1502,6 +1588,15 @@ async def _upsert_dataset_version(
 async def _upsert_model(fixture: ModelFixture, owner: User) -> tuple[MLModel, bool]:
     existing = await MLModel.find_one(MLModel.name == fixture.name)
     if existing is not None:
+        changed = False
+        if not existing.hyperparams_schema and fixture.hyperparams_schema:
+            existing.hyperparams_schema = fixture.hyperparams_schema
+            changed = True
+        if existing.hyperparams is not None:
+            existing.hyperparams = None
+            changed = True
+        if changed:
+            await existing.save()
         return existing, False
 
     public = await create_ml_model(
@@ -1510,7 +1605,7 @@ async def _upsert_model(fixture: ModelFixture, owner: User) -> tuple[MLModel, bo
             family=fixture.family,
             paper_url=fixture.paper_url,
             implementation=fixture.implementation,
-            hyperparams=fixture.hyperparams,
+            hyperparams_schema=fixture.hyperparams_schema,
         ),
         owner,
     )
@@ -1573,7 +1668,7 @@ async def _upsert_experiment(
             model_uuid=model.uuid,
             run_name=fixture.run_name,
             seed=fixture.seed,
-            training_config=fixture.training_config or model.hyperparams,
+            training_config=fixture.training_config,
             notes="Seeded via scripts/seed.py (demo metrics are synthetic CSV rows)",
         ),
         submitter,
