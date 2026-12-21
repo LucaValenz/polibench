@@ -16,7 +16,12 @@ from app.schemas.dataset_versions import (
 )
 from app.schemas.datasets import DatasetCreate, DatasetPublic, DatasetSummary
 from app.schemas.experiments import ExperimentSummary
-from app.schemas.ml_models import MLModelCreate, MLModelPublic, MLModelSummary
+from app.schemas.ml_models import (
+    MLModelCreate,
+    MLModelPublic,
+    MLModelSummary,
+    MLModelUpdate,
+)
 from app.schemas.pipelines import (
     PipelineCreate,
     PipelinePreviewPublic,
@@ -41,6 +46,7 @@ from app.services.datasets import (
     get_ml_model_public_by_uuid,
     list_datasets,
     list_ml_models,
+    update_ml_model,
 )
 from app.services.experiments import list_experiments_for_dataset_version
 from app.services.pipelines import (
@@ -311,3 +317,16 @@ async def list_ml_models_endpoint() -> list[MLModelSummary]:
 )
 async def get_ml_model_endpoint(model_uuid: UUID) -> MLModelPublic:
     return await get_ml_model_public_by_uuid(model_uuid)
+
+
+@router.patch(
+    "/ml-models/{model_uuid}",
+    response_model=MLModelPublic,
+    tags=["ml-models"],
+)
+async def update_ml_model_endpoint(
+    model_uuid: UUID,
+    data: MLModelUpdate,
+    _: User = Depends(get_current_verified_user),
+) -> MLModelPublic:
+    return await update_ml_model(model_uuid, data)
