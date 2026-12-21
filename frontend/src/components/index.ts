@@ -2,6 +2,14 @@ export { default as LoginForm } from './LoginForm'
 export { default as RegisterForm } from './RegisterForm'
 export { default as TopMenuBar } from './TopMenuBar'
 export { default as UserProfile } from './UserProfile'
+export {
+  default as HyperparamSchemaEditor,
+  createEmptyHyperparamDraft,
+  definitionsToDrafts,
+  draftsToDefinitions,
+  parseTypedValue,
+} from './HyperparamSchemaEditor'
+export type { HyperparamDraft } from './HyperparamSchemaEditor'
 
 // common
 export { default as LoadingSpinner } from './common/LoadingSpinner'
