@@ -490,3 +490,121 @@ async def test_create_and_list_ml_model(
     resp = await client.get(f"{API}/ml-models")
     assert resp.status_code == 200
     assert any(m["uuid"] == data["uuid"] for m in resp.json())
+
+
+@pytest.mark.anyio
+async def test_ml_model_hyperparams_schema_create_patch_and_validation(
+    client: AsyncClient,
+    superuser_token_headers: dict[str, str],
+) -> None:
+    payload = {
+        "name": "ItemKNN-Schema-Test",
+        "family": "neighborhood",
+        "hyperparams_schema": [
+            {
+                "name": "neighbors",
+                "type": "int",
+                "description": "Number of nearest neighbors",
+                "default": 50,
+                "required": True,
+            },
+            {
+                "name": "similarity",
+                "type": "string",
+                "description": "Similarity metric",
+                "default": "cosine",
+            },
+            {
+                "name": "normalize",
+                "type": "bool",
+                "default": True,
+            },
+        ],
+    }
+    resp = await client.post(
+        f"{API}/ml-models",
+        json=payload,
+        headers=superuser_token_headers,
+    )
+    assert resp.status_code == 200
+    created = resp.json()
+    assert len(created["hyperparams_schema"]) == 3
+    assert created["hyperparams_schema"][0]["name"] == "neighbors"
+    assert created["hyperparams_schema"][0]["type"] == "int"
+    assert created["hyperparams_schema"][0]["default"] == 50
+    assert "hyperparams" not in created
+
+    list_resp = await client.get(f"{API}/ml-models")
+    assert list_resp.status_code == 200
+    summary = next(m for m in list_resp.json() if m["uuid"] == created["uuid"])
+    assert summary["hyperparams_count"] == 3
+
+    patch_resp = await client.patch(
+        f"{API}/ml-models/{created['uuid']}",
+        json={
+            "hyperparams_schema": [
+                {"name": "neighbors", "type": "int", "required": True},
+                {"name": "shrinkage", "type": "float", "default": 0.0},
+            ]
+        },
+        headers=superuser_token_headers,
+    )
+    assert patch_resp.status_code == 200
+    patched = patch_resp.json()
+    assert [hp["name"] for hp in patched["hyperparams_schema"]] == [
+        "neighbors",
+        "shrinkage",
+    ]
+    assert patched["hyperparams_schema"][1]["default"] == 0.0
+
+    # Duplicate hyperparam name rejected
+    dup_resp = await client.post(
+        f"{API}/ml-models",
+        json={
+            "name": "Bad-Dup-Model",
+            "hyperparams_schema": [
+                {"name": "lr", "type": "float"},
+                {"name": " lr ", "type": "float"},
+            ],
+        },
+        headers=superuser_token_headers,
+    )
+    assert dup_resp.status_code == 422
+
+    # Type mismatch on default rejected
+    bad_default_resp = await client.post(
+        f"{API}/ml-models",
+        json={
+            "name": "Bad-Default-Model",
+            "hyperparams_schema": [
+                {"name": "neighbors", "type": "int", "default": "fifty"},
+            ],
+        },
+        headers=superuser_token_headers,
+    )
+    assert bad_default_resp.status_code == 422
+
+
+@pytest.mark.anyio
+async def test_ml_model_legacy_hyperparams_inferred_as_schema_without_values(
+    client: AsyncClient,
+) -> None:
+    from app.models.ml_models import MLModel
+
+    legacy_model = MLModel(
+        name="Legacy-LightGCN",
+        family="graph-neural-network",
+        hyperparams={"embedding_dim": 64, "learning_rate": 0.001, "normalize": True},
+    )
+    await legacy_model.create()
+
+    resp = await client.get(f"{API}/ml-models/{legacy_model.uuid}")
+    assert resp.status_code == 200
+    data = resp.json()
+    schema_by_name = {hp["name"]: hp for hp in data["hyperparams_schema"]}
+    assert schema_by_name["embedding_dim"]["type"] == "int"
+    assert schema_by_name["embedding_dim"]["default"] is None
+    assert schema_by_name["learning_rate"]["type"] == "float"
+    assert schema_by_name["learning_rate"]["default"] is None
+    assert schema_by_name["normalize"]["type"] == "bool"
+    assert schema_by_name["normalize"]["default"] is None
