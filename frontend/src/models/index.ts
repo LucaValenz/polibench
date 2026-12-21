@@ -23,7 +23,14 @@ export type {
   PipelineYamlPublic,
   PipelinePreviewPublic,
 } from './dataset'
-export type { MLModelSummary, MLModelPublic, MLModelCreate } from './ml-model'
+export type {
+  HyperparamType,
+  HyperparamDefinition,
+  MLModelSummary,
+  MLModelPublic,
+  MLModelCreate,
+  MLModelUpdate,
+} from './ml-model'
 export type {
   Status,
   CodeInfo,
