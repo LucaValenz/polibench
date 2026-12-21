@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { PageHeader } from '../components'
+import { HyperparamSchemaEditor, PageHeader, draftsToDefinitions } from '../components'
+import type { HyperparamDraft } from '../components'
 import { mlModelService } from '../services'
 import { useSnackBar } from '../contexts/snackbar'
 
@@ -13,6 +14,8 @@ export default function CreateModel() {
   const [family, setFamily] = useState('')
   const [paperUrl, setPaperUrl] = useState('')
   const [implementation, setImplementation] = useState('')
+  const [hyperparamRows, setHyperparamRows] = useState<HyperparamDraft[]>([])
+  const [schemaError, setSchemaError] = useState<string | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -20,6 +23,13 @@ export default function CreateModel() {
       showSnackBar('Name is required.', 'error')
       return
     }
+    const { definitions, error } = draftsToDefinitions(hyperparamRows)
+    if (error) {
+      setSchemaError(error)
+      showSnackBar(error, 'error')
+      return
+    }
+    setSchemaError(null)
     setLoading(true)
     try {
       const model = await mlModelService.create({
@@ -27,6 +37,7 @@ export default function CreateModel() {
         family: family.trim() || undefined,
         paper_url: paperUrl.trim() || undefined,
         implementation: implementation.trim() || undefined,
+        hyperparams_schema: definitions,
       })
       showSnackBar('Model registered!', 'success')
       navigate('/models/' + model.uuid)
@@ -48,6 +59,7 @@ export default function CreateModel() {
           </label>
           <input
             id='ml-name'
+            name='name'
             className='field__input'
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -61,6 +73,7 @@ export default function CreateModel() {
           </label>
           <input
             id='ml-family'
+            name='family'
             className='field__input'
             placeholder='e.g. collaborative-filtering, deep-learning'
             value={family}
@@ -74,6 +87,7 @@ export default function CreateModel() {
           </label>
           <input
             id='ml-paper'
+            name='paper_url'
             type='url'
             className='field__input'
             placeholder='https://arxiv.org/abs/...'
@@ -88,6 +102,7 @@ export default function CreateModel() {
           </label>
           <input
             id='ml-impl'
+            name='implementation'
             type='url'
             className='field__input'
             placeholder='https://github.com/...'
@@ -95,6 +110,15 @@ export default function CreateModel() {
             onChange={(e) => setImplementation(e.target.value)}
           />
         </div>
+
+        <HyperparamSchemaEditor
+          rows={hyperparamRows}
+          onChange={(rows) => {
+            setHyperparamRows(rows)
+            if (schemaError) setSchemaError(null)
+          }}
+          error={schemaError}
+        />
 
         <div className='form__actions'>
           <button type='submit' className='btn btn--primary' disabled={loading}>
