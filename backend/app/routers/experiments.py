@@ -1,11 +1,23 @@
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 
 from app.auth.auth import get_current_active_user, get_current_verified_user
 from app.models.metrics import Split
 from app.models.users import User
-from app.schemas.experiments import ExperimentCreate, ExperimentPublic
+from app.schemas.experiments import (
+    ElliotSupportedMetric,
+    ExperimentCreate,
+    ExperimentPublic,
+)
 from app.schemas.metric_imports import MetricImportPublic
 from app.schemas.metrics import (
     BestConfigurationQuery,
@@ -19,6 +31,11 @@ from app.schemas.metrics import (
 from app.services import experiments as exp_service
 from app.services import leaderboard as lb_service
 from app.services import metrics as metric_service
+from app.services.elliot_evaluation import (
+    create_elliot_proxy_experiment,
+    get_supported_elliot_metrics,
+    process_elliot_proxy_evaluation,
+)
 from app.services.metric_imports import (
     create_metric_import_job,
     list_metric_import_jobs_for_experiment,
@@ -34,6 +51,68 @@ async def submit_experiment(
     current_user: User = Depends(get_current_verified_user),
 ) -> ExperimentPublic:
     return await exp_service.create_experiment(data, current_user)
+
+
+@router.get(
+    "/elliot/metrics",
+    response_model=list[ElliotSupportedMetric],
+    tags=["elliot"],
+)
+async def list_elliot_metrics() -> list[ElliotSupportedMetric]:
+    return await get_supported_elliot_metrics()
+
+
+@router.post(
+    "/experiments/evaluate-proxy",
+    response_model=ExperimentPublic,
+    status_code=202,
+    tags=["experiments", "elliot"],
+)
+async def submit_elliot_proxy_experiment(
+    background_tasks: BackgroundTasks,
+    pipeline_uuid: UUID = Form(...),
+    model_uuid: UUID = Form(...),
+    metrics: str = Form('["nDCG"]'),
+    cutoffs: str = Form("[10]"),
+    relevance_threshold: float = Form(0.0),
+    split: Split = Form(Split.TEST),
+    run_name: str | None = Form(None),
+    seed: str | None = Form(None),
+    notes: str | None = Form(None),
+    training_config: str | None = Form(None),
+    recs_file: UploadFile = File(...),
+    train_file: UploadFile = File(...),
+    test_file: UploadFile = File(...),
+    current_user: User = Depends(get_current_verified_user),
+) -> ExperimentPublic:
+    parsed_seed: int | None = None
+    if seed is not None and seed.strip() != "":
+        try:
+            parsed_seed = int(seed.strip())
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="seed deve essere un numero intero",
+            ) from exc
+
+    experiment = await create_elliot_proxy_experiment(
+        pipeline_uuid=pipeline_uuid,
+        model_uuid=model_uuid,
+        current_user=current_user,
+        recs_file=recs_file,
+        train_file=train_file,
+        test_file=test_file,
+        metrics_raw=metrics,
+        cutoffs_raw=cutoffs,
+        relevance_threshold=relevance_threshold,
+        split=split,
+        run_name=run_name,
+        seed=parsed_seed,
+        notes=notes,
+        training_config_raw=training_config,
+    )
+    background_tasks.add_task(process_elliot_proxy_evaluation, experiment.uuid)
+    return experiment
 
 
 @router.get(
