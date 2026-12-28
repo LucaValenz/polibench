@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Badge, PageHeader, parseTypedValue } from '../components'
@@ -6,11 +7,15 @@ import { useSnackBar } from '../contexts/snackbar'
 import type {
   DatasetSummary,
   DatasetVersionSummary,
+  ElliotSupportedMetric,
   HyperparamType,
   MLModelPublic,
   MLModelSummary,
   PipelineSummary,
+  Split,
 } from '../models'
+
+type SubmissionMode = 'elliot' | 'manual'
 
 interface CustomHyperparamRow {
   id: string
@@ -19,12 +24,79 @@ interface CustomHyperparamRow {
   value: string
 }
 
+const PRIMARY_ELLIOT_METRICS = [
+  'nDCG',
+  'Precision',
+  'Recall',
+  'HR',
+  'MRR',
+  'MAP',
+  'F1',
+  'ItemCoverage',
+]
+
+const FALLBACK_ELLIOT_METRICS: ElliotSupportedMetric[] = [
+  { elliot_name: 'nDCG', polibench_base: 'ndcg', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'Precision', polibench_base: 'precision', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'Recall', polibench_base: 'recall', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'HR', polibench_base: 'hr', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'MRR', polibench_base: 'mrr', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'MAP', polibench_base: 'map', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'F1', polibench_base: 'f1', direction: 'max', category: 'accuracy', cutoff_dependent: true },
+  { elliot_name: 'ItemCoverage', polibench_base: 'itemcoverage', direction: 'max', category: 'coverage', cutoff_dependent: true },
+  { elliot_name: 'Gini', polibench_base: 'gini', direction: 'max', category: 'diversity', cutoff_dependent: true },
+  { elliot_name: 'SEntropy', polibench_base: 'sentropy', direction: 'max', category: 'diversity', cutoff_dependent: true },
+  { elliot_name: 'EFD', polibench_base: 'efd', direction: 'max', category: 'novelty', cutoff_dependent: true },
+  { elliot_name: 'EPC', polibench_base: 'epc', direction: 'max', category: 'novelty', cutoff_dependent: true },
+  { elliot_name: 'ARP', polibench_base: 'arp', direction: 'min', category: 'bias', cutoff_dependent: true },
+  { elliot_name: 'APLT', polibench_base: 'aplt', direction: 'max', category: 'bias', cutoff_dependent: true },
+  { elliot_name: 'ACLT', polibench_base: 'aclt', direction: 'max', category: 'bias', cutoff_dependent: true },
+  { elliot_name: 'MAE', polibench_base: 'mae', direction: 'min', category: 'rating', cutoff_dependent: false },
+  { elliot_name: 'MSE', polibench_base: 'mse', direction: 'min', category: 'rating', cutoff_dependent: false },
+  { elliot_name: 'RMSE', polibench_base: 'rmse', direction: 'min', category: 'rating', cutoff_dependent: false },
+]
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function parseCutoffsInput(raw: string): { cutoffs?: number[]; error?: string } {
+  const parts = raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p !== '')
+  if (parts.length === 0) {
+    return { error: 'Enter at least one positive integer cutoff (e.g. 10 or 5, 10).' }
+  }
+  const seen = new Set<number>()
+  const cutoffs: number[] = []
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) {
+      return { error: `Invalid cutoff '${part}': must be a positive integer.` }
+    }
+    const num = Number(part)
+    if (!Number.isSafeInteger(num) || num <= 0) {
+      return { error: `Invalid cutoff '${part}': must be greater than 0.` }
+    }
+    if (!seen.has(num)) {
+      seen.add(num)
+      cutoffs.push(num)
+    }
+  }
+  cutoffs.sort((a, b) => a - b)
+  return { cutoffs }
+}
+
 let customParamCounter = 0
 
 export default function SubmitExperiment() {
   const navigate = useNavigate()
   const { showSnackBar } = useSnackBar()
   const [loading, setLoading] = useState(false)
+
+  const [submissionMode, setSubmissionMode] = useState<SubmissionMode>('elliot')
 
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [versions, setVersions] = useState<DatasetVersionSummary[]>([])
@@ -41,6 +113,19 @@ export default function SubmitExperiment() {
   const [customParams, setCustomParams] = useState<CustomHyperparamRow[]>([])
   const [hyperparamError, setHyperparamError] = useState<string | null>(null)
 
+  // Elliot ProxyRecommender state
+  const [supportedMetrics, setSupportedMetrics] =
+    useState<ElliotSupportedMetric[]>(FALLBACK_ELLIOT_METRICS)
+  const [selectedMetrics, setSelectedMetrics] = useState<string[]>(['nDCG'])
+  const [showAllMetrics, setShowAllMetrics] = useState(false)
+  const [cutoffsInput, setCutoffsInput] = useState('10')
+  const [relevanceThreshold, setRelevanceThreshold] = useState('0')
+  const [evalSplit, setEvalSplit] = useState<Split>('test')
+  const [recsFile, setRecsFile] = useState<File | null>(null)
+  const [trainFile, setTrainFile] = useState<File | null>(null)
+  const [testFile, setTestFile] = useState<File | null>(null)
+  const [elliotError, setElliotError] = useState<string | null>(null)
+
   const [runName, setRunName] = useState('')
   const [seed, setSeed] = useState('')
   const [notes, setNotes] = useState('')
@@ -48,6 +133,16 @@ export default function SubmitExperiment() {
   useEffect(() => {
     datasetService.getAll().then(setDatasets)
     mlModelService.getAll().then(setModels)
+    experimentService
+      .getSupportedElliotMetrics()
+      .then((loaded) => {
+        if (loaded.length > 0) {
+          setSupportedMetrics(loaded)
+        }
+      })
+      .catch(() => {
+        // Keep built-in fallback list when service catalog isn't loaded yet.
+      })
   }, [])
 
   useEffect(() => {
@@ -138,6 +233,13 @@ export default function SubmitExperiment() {
     }
   }, [modelUuid])
 
+  const handleToggleMetric = (elliotName: string) => {
+    setSelectedMetrics((prev) =>
+      prev.includes(elliotName) ? prev.filter((m) => m !== elliotName) : [...prev, elliotName],
+    )
+    if (elliotError) setElliotError(null)
+  }
+
   const handleAddCustomParam = () => {
     customParamCounter += 1
     setCustomParams((prev) => [
@@ -227,6 +329,69 @@ export default function SubmitExperiment() {
       return
     }
     setHyperparamError(null)
+
+    if (submissionMode === 'elliot') {
+      if (!recsFile || !trainFile || !testFile) {
+        const msg = 'Please select recs.tsv, train.tsv and test.tsv files.'
+        setElliotError(msg)
+        showSnackBar(msg, 'error')
+        return
+      }
+      if (selectedMetrics.length === 0) {
+        const msg = 'Select at least one Elliot evaluation metric.'
+        setElliotError(msg)
+        showSnackBar(msg, 'error')
+        return
+      }
+      const parsedCutoffs = parseCutoffsInput(cutoffsInput)
+      if (parsedCutoffs.error || !parsedCutoffs.cutoffs) {
+        const msg = parsedCutoffs.error ?? 'Invalid cutoffs.'
+        setElliotError(msg)
+        showSnackBar(msg, 'error')
+        return
+      }
+      const parsedThreshold =
+        relevanceThreshold.trim() === '' ? 0 : Number(relevanceThreshold.trim())
+      if (!Number.isFinite(parsedThreshold)) {
+        const msg = 'Relevance threshold must be a valid finite number.'
+        setElliotError(msg)
+        showSnackBar(msg, 'error')
+        return
+      }
+      setElliotError(null)
+      setLoading(true)
+      try {
+        const formData = new FormData()
+        formData.append('pipeline_uuid', pipelineUuid)
+        formData.append('model_uuid', modelUuid)
+        formData.append('metrics', JSON.stringify(selectedMetrics))
+        formData.append('cutoffs', JSON.stringify(parsedCutoffs.cutoffs))
+        formData.append('relevance_threshold', String(parsedThreshold))
+        formData.append('split', evalSplit)
+        if (runName.trim()) formData.append('run_name', runName.trim())
+        if (seed.trim()) formData.append('seed', seed.trim())
+        if (notes.trim()) formData.append('notes', notes.trim())
+        if (trainingConfig) formData.append('training_config', JSON.stringify(trainingConfig))
+        formData.append('recs_file', recsFile)
+        formData.append('train_file', trainFile)
+        formData.append('test_file', testFile)
+
+        const experiment = await experimentService.evaluateWithElliot(formData)
+        showSnackBar('Experiment queued for Elliot evaluation!', 'success')
+        navigate('/experiments/' + experiment.uuid)
+      } catch (err) {
+        const detail =
+          axios.isAxiosError(err) && typeof err.response?.data?.detail === 'string'
+            ? err.response.data.detail
+            : 'Error submitting experiment for Elliot evaluation.'
+        setElliotError(detail)
+        showSnackBar(detail, 'error')
+      } finally {
+        setLoading(false)
+      }
+      return
+    }
+
     setLoading(true)
     try {
       const experiment = await experimentService.create({
@@ -247,12 +412,68 @@ export default function SubmitExperiment() {
   }
 
   const modelSchema = selectedModel?.hyperparams_schema ?? []
+  const visibleMetrics = showAllMetrics
+    ? supportedMetrics
+    : supportedMetrics.filter(
+        (m) =>
+          PRIMARY_ELLIOT_METRICS.includes(m.elliot_name) ||
+          selectedMetrics.includes(m.elliot_name),
+      )
 
   return (
     <div className='page container container--narrow'>
       <PageHeader title='Submit Experiment' />
 
       <form className='form' onSubmit={handleSubmit}>
+        <fieldset className='hp-section'>
+          <legend className='hp-section__legend'>Evaluation Mode</legend>
+          <div className='eval-mode-grid'>
+            <label
+              htmlFor='mode-elliot'
+              className={`eval-mode-card${submissionMode === 'elliot' ? ' eval-mode-card--active' : ''}`}
+            >
+              <input
+                id='mode-elliot'
+                type='radio'
+                name='submission_mode'
+                value='elliot'
+                checked={submissionMode === 'elliot'}
+                onChange={() => setSubmissionMode('elliot')}
+              />
+              <span className='eval-mode-card__body'>
+                <span className='eval-mode-card__title'>
+                  Evaluate with Elliot (ProxyRecommender)
+                </span>
+                <span className='eval-mode-card__desc'>
+                  Upload recommendations and fixed train/test TSV files to compute metrics
+                  automatically in background.
+                </span>
+              </span>
+            </label>
+
+            <label
+              htmlFor='mode-manual'
+              className={`eval-mode-card${submissionMode === 'manual' ? ' eval-mode-card--active' : ''}`}
+            >
+              <input
+                id='mode-manual'
+                type='radio'
+                name='submission_mode'
+                value='manual'
+                checked={submissionMode === 'manual'}
+                onChange={() => setSubmissionMode('manual')}
+              />
+              <span className='eval-mode-card__body'>
+                <span className='eval-mode-card__title'>Manual (import CSV later)</span>
+                <span className='eval-mode-card__desc'>
+                  Register experiment metadata now and upload precomputed metrics via CSV on the
+                  detail page.
+                </span>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+
         <div className='field'>
           <label className='field__label' htmlFor='exp-dataset'>
             Dataset
@@ -384,8 +605,7 @@ export default function SubmitExperiment() {
                   return (
                     <div key={hp.name} className='field'>
                       <label className='field__label' htmlFor={inputId}>
-                        <code>{hp.name}</code>{' '}
-                        <Badge text={hp.type} variant='info' />
+                        <code>{hp.name}</code> <Badge text={hp.type} variant='info' />
                         {hp.required && <span aria-hidden='true'> *</span>}
                       </label>
 
@@ -541,6 +761,204 @@ export default function SubmitExperiment() {
           </fieldset>
         )}
 
+        {submissionMode === 'elliot' && (
+          <fieldset className='hp-section'>
+            <div className='hp-section__header'>
+              <legend className='hp-section__legend'>
+                Elliot ProxyRecommender Files &amp; Metrics
+              </legend>
+              {supportedMetrics.length > PRIMARY_ELLIOT_METRICS.length && (
+                <button
+                  type='button'
+                  className='btn btn--outline btn--sm'
+                  aria-expanded={showAllMetrics}
+                  onClick={() => setShowAllMetrics((prev) => !prev)}
+                >
+                  {showAllMetrics
+                    ? 'Show common metrics'
+                    : `Show all metrics (${supportedMetrics.length})`}
+                </button>
+              )}
+            </div>
+
+            {elliotError && (
+              <p className='field__error' role='alert'>
+                {elliotError}
+              </p>
+            )}
+
+            <div className='field'>
+              <label className='field__label' htmlFor='elliot-recs-file'>
+                Recommendations TSV (<code>recs.tsv</code>) <span aria-hidden='true'>*</span>
+              </label>
+              <input
+                id='elliot-recs-file'
+                name='recs_file'
+                type='file'
+                accept='.tsv,.txt,text/tab-separated-values,text/plain'
+                className='field__input file-input'
+                required
+                aria-describedby='elliot-recs-hint'
+                onChange={(e) => {
+                  setRecsFile(e.target.files?.[0] ?? null)
+                  if (elliotError) setElliotError(null)
+                }}
+              />
+              <span id='elliot-recs-hint' className='field__hint'>
+                Tab-separated columns: <code>userId</code>, <code>itemId</code>,{' '}
+                <code>score</code>.
+                {recsFile ? ` Selected: ${recsFile.name} (${formatBytes(recsFile.size)})` : ''}
+              </span>
+            </div>
+
+            <div className='field'>
+              <label className='field__label' htmlFor='elliot-train-file'>
+                Training split TSV (<code>train.tsv</code>) <span aria-hidden='true'>*</span>
+              </label>
+              <input
+                id='elliot-train-file'
+                name='train_file'
+                type='file'
+                accept='.tsv,.txt,text/tab-separated-values,text/plain'
+                className='field__input file-input'
+                required
+                aria-describedby='elliot-train-hint'
+                onChange={(e) => {
+                  setTrainFile(e.target.files?.[0] ?? null)
+                  if (elliotError) setElliotError(null)
+                }}
+              />
+              <span id='elliot-train-hint' className='field__hint'>
+                Fixed training interactions used by Elliot to build candidate items.
+                {trainFile ? ` Selected: ${trainFile.name} (${formatBytes(trainFile.size)})` : ''}
+              </span>
+            </div>
+
+            <div className='field'>
+              <label className='field__label' htmlFor='elliot-test-file'>
+                Test split TSV (<code>test.tsv</code>) <span aria-hidden='true'>*</span>
+              </label>
+              <input
+                id='elliot-test-file'
+                name='test_file'
+                type='file'
+                accept='.tsv,.txt,text/tab-separated-values,text/plain'
+                className='field__input file-input'
+                required
+                aria-describedby='elliot-test-hint'
+                onChange={(e) => {
+                  setTestFile(e.target.files?.[0] ?? null)
+                  if (elliotError) setElliotError(null)
+                }}
+              />
+              <span id='elliot-test-hint' className='field__hint'>
+                Ground-truth interactions against which Elliot evaluates the recommendations.
+                {testFile ? ` Selected: ${testFile.name} (${formatBytes(testFile.size)})` : ''}
+              </span>
+            </div>
+
+            <div className='field'>
+              <span className='field__label'>
+                Metrics ({selectedMetrics.length} selected) <span aria-hidden='true'>*</span>
+              </span>
+              <div className='metric-chips-grid'>
+                {visibleMetrics.map((m) => {
+                  const checked = selectedMetrics.includes(m.elliot_name)
+                  const checkboxId = `elliot-metric-${m.polibench_base}`
+                  return (
+                    <label
+                      key={m.elliot_name}
+                      htmlFor={checkboxId}
+                      className={`metric-chip${checked ? ' metric-chip--checked' : ''}`}
+                    >
+                      <span className='metric-chip__left'>
+                        <input
+                          id={checkboxId}
+                          type='checkbox'
+                          name='elliot_metrics'
+                          value={m.elliot_name}
+                          checked={checked}
+                          onChange={() => handleToggleMetric(m.elliot_name)}
+                        />
+                        <span>{m.elliot_name}</span>
+                      </span>
+                      <span className='metric-chip__dir'>{m.direction}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className='elliot-params-grid'>
+              <div className='field'>
+                <label className='field__label' htmlFor='elliot-cutoffs'>
+                  Cutoffs (<code>@k</code>) <span aria-hidden='true'>*</span>
+                </label>
+                <input
+                  id='elliot-cutoffs'
+                  name='cutoffs'
+                  type='text'
+                  className='field__input'
+                  placeholder='10 or 5, 10'
+                  autoCorrect='off'
+                  autoCapitalize='none'
+                  spellCheck={false}
+                  required
+                  aria-describedby='elliot-cutoffs-hint'
+                  value={cutoffsInput}
+                  onChange={(e) => {
+                    setCutoffsInput(e.target.value)
+                    if (elliotError) setElliotError(null)
+                  }}
+                />
+                <span id='elliot-cutoffs-hint' className='field__hint'>
+                  Comma-separated positive integers (e.g. <code>10</code> or <code>5, 10</code>).
+                </span>
+              </div>
+
+              <div className='field'>
+                <label className='field__label' htmlFor='elliot-rel-threshold'>
+                  Relevance threshold
+                </label>
+                <input
+                  id='elliot-rel-threshold'
+                  name='relevance_threshold'
+                  type='number'
+                  step='any'
+                  inputMode='decimal'
+                  className='field__input'
+                  aria-describedby='elliot-rel-hint'
+                  value={relevanceThreshold}
+                  onChange={(e) => {
+                    setRelevanceThreshold(e.target.value)
+                    if (elliotError) setElliotError(null)
+                  }}
+                />
+                <span id='elliot-rel-hint' className='field__hint'>
+                  Default <code>0</code> (all test items relevant).
+                </span>
+              </div>
+
+              <div className='field'>
+                <label className='field__label' htmlFor='elliot-split'>
+                  Target split
+                </label>
+                <select
+                  id='elliot-split'
+                  name='split'
+                  className='field__input'
+                  value={evalSplit}
+                  onChange={(e) => setEvalSplit(e.target.value as Split)}
+                >
+                  <option value='test'>test</option>
+                  <option value='validation'>validation</option>
+                </select>
+                <span className='field__hint'>Leaderboard split label.</span>
+              </div>
+            </div>
+          </fieldset>
+        )}
+
         <div className='field'>
           <label className='field__label' htmlFor='exp-run'>
             Run Name
@@ -549,7 +967,7 @@ export default function SubmitExperiment() {
             id='exp-run'
             name='run_name'
             className='field__input'
-            placeholder='e.g. baseline-v1'
+            placeholder='e.g. itemknn-ml1m-k50'
             value={runName}
             onChange={(e) => setRunName(e.target.value)}
           />
@@ -586,7 +1004,13 @@ export default function SubmitExperiment() {
 
         <div className='form__actions'>
           <button type='submit' className='btn btn--primary' disabled={loading}>
-            {loading ? 'Submitting...' : 'Submit Experiment'}
+            {loading
+              ? submissionMode === 'elliot'
+                ? 'Uploading & Queueing...'
+                : 'Submitting...'
+              : submissionMode === 'elliot'
+                ? 'Submit & Evaluate with Elliot'
+                : 'Submit Experiment'}
           </button>
           <button type='button' className='btn btn--outline' onClick={() => navigate(-1)}>
             Cancel
