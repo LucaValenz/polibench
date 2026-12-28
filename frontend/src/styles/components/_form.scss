@@ -8,6 +8,8 @@
   display: flex;
   flex-direction: column;
   gap: $space-5;
+  color-scheme: dark;
+  accent-color: $color-accent-light;
 
   &__title {
     font-size: $font-size-xl;
@@ -200,4 +202,212 @@
   flex-direction: row;
   justify-content: flex-start;
   flex-wrap: wrap;
+}
+
+.eval-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $space-3;
+
+  @media (max-width: $bp-md) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.eval-mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: $space-3;
+  padding: $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-lg;
+  background: rgba($color-white, 0.02);
+  cursor: pointer;
+  transition: border-color $transition, background $transition;
+
+  &:hover {
+    border-color: $color-border-strong;
+  }
+
+  &:focus-within {
+    outline: 2px solid $color-accent-light;
+    outline-offset: 2px;
+  }
+
+  &--active {
+    border-color: $color-accent-light;
+    background: rgba($color-accent, 0.14);
+  }
+
+  input[type='radio'] {
+    accent-color: $color-accent-light;
+    margin-top: 0.2rem;
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+  }
+
+  &__title {
+    font-size: $font-size-sm;
+    font-weight: $font-weight-semibold;
+    color: $color-text-strong;
+  }
+
+  &__desc {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    line-height: $line-height-base;
+  }
+}
+
+.elliot-params-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 0.9fr;
+  gap: $space-3;
+
+  @media (max-width: $bp-md) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.metric-chips-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: $space-2;
+}
+
+.metric-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $space-2;
+  padding: $space-2 $space-3;
+  border: 1px solid $color-border;
+  border-radius: $radius-md;
+  background: rgba($color-white, 0.02);
+  font-size: $font-size-sm;
+  color: $color-text;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color $transition, background $transition;
+
+  &:hover {
+    border-color: $color-border-strong;
+  }
+
+  &:focus-within {
+    outline: 2px solid $color-accent-light;
+    outline-offset: 2px;
+  }
+
+  &--checked {
+    border-color: $color-accent-light;
+    background: rgba($color-accent, 0.14);
+    color: $color-text-strong;
+  }
+
+  &__left {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
+  }
+
+  input[type='checkbox'] {
+    accent-color: $color-accent-light;
+    width: 0.95rem;
+    height: 0.95rem;
+    cursor: pointer;
+  }
+
+  &__dir {
+    font-size: $font-size-xs;
+    color: $color-text-muted;
+    text-transform: uppercase;
+  }
+}
+
+@supports not (accent-color: #7b72cc) {
+  .metric-chip input[type='checkbox']:checked + span {
+    font-weight: $font-weight-semibold;
+    text-decoration: underline;
+  }
+}
+
+.file-input {
+  padding: $space-2 $space-3;
+  cursor: pointer;
+
+  &::file-selector-button {
+    margin-inline-end: $space-3;
+    padding: $space-2 $space-3;
+    border: 1px solid $color-border-strong;
+    border-radius: $radius-md;
+    background: rgba($color-accent, 0.2);
+    color: $color-text-strong;
+    font: inherit;
+    font-size: $font-size-xs;
+    font-weight: $font-weight-medium;
+    cursor: pointer;
+    transition: background $transition;
+  }
+
+  &::file-selector-button:hover {
+    background: rgba($color-accent, 0.35);
+  }
+}
+
+.elliot-status-banner {
+  padding: $space-4;
+  border-radius: $radius-lg;
+  border: 1px solid $color-border;
+  margin-bottom: $space-5;
+  font-size: $font-size-sm;
+  line-height: $line-height-base;
+
+  &--running {
+    background: $color-info-bg;
+    border-color: rgba($color-info, 0.35);
+    color: $color-text-strong;
+  }
+
+  &--failed {
+    background: $color-error-bg;
+    border-color: rgba($color-error, 0.4);
+    color: $color-text-strong;
+  }
+}
+
+.elliot-log-details {
+  margin-top: $space-4;
+  border: 1px solid $color-border;
+  border-radius: $radius-lg;
+  background: rgba($color-white, 0.02);
+  padding: $space-3 $space-4;
+
+  summary {
+    cursor: pointer;
+    font-size: $font-size-sm;
+    font-weight: $font-weight-medium;
+    color: $color-text-strong;
+  }
+
+  pre {
+    margin-top: $space-3;
+    padding: $space-3;
+    border-radius: $radius-md;
+    background: $color-bg-app;
+    color: $color-text;
+    font-size: $font-size-xs;
+    line-height: 1.5;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 }
