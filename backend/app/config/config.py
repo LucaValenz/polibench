@@ -51,5 +51,10 @@ class Settings(BaseSettings):
     # Frontend URL (used to build verification links)
     FRONTEND_URL: str = "http://localhost:5173"
 
+    # Elliot ProxyRecommender internal HTTP service
+    ELLIOT_SERVICE_URL: str = "http://elliot-evaluator:8001"
+    ELLIOT_SHARED_DIR: str = "/shared"
+    ELLIOT_REQUEST_TIMEOUT_SECONDS: int = 330
+
 
 settings = Settings()  # type: ignore
