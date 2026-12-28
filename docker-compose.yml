@@ -78,6 +78,10 @@ services:
       - "8000:8000"
     environment:
       - MONGO_HOST=db
+      - ELLIOT_SERVICE_URL=${ELLIOT_SERVICE_URL:-http://elliot-evaluator:8001}
+      - ELLIOT_SHARED_DIR=/shared
+    volumes:
+      - elliot-shared-data:/shared
     command:
       - fastapi
       - run
@@ -124,8 +128,42 @@ services:
       - traefik.http.routers.${STACK_NAME?Variable not set}-frontend-http.rule=PathPrefix(`/`)
       - traefik.http.services.${STACK_NAME?Variable not set}-frontend.loadbalancer.server.port=5173
 
+  elliot-evaluator:
+    image: ${ELLIOT_IMAGE:-tesi-elliot:fc27efed-py3.8.20}
+    pull_policy: never
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8001:8001"
+    environment:
+      - ELLIOT_SERVICE_HOST=0.0.0.0
+      - ELLIOT_SERVICE_PORT=8001
+      - ELLIOT_ALLOWED_DATA_DIR=/shared
+      - ELLIOT_WORKDIR=/opt/elliot
+    volumes:
+      - ${ELLIOT_SOURCE_PATH:-../elliot}/elliot:/opt/elliot/elliot:ro
+      - ./elliot-service:/opt/elliot-service:ro
+      - elliot-shared-data:/shared:ro
+    command:
+      - python
+      - /opt/elliot-service/server.py
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   app-db-data:
+  elliot-shared-data:
 
 networks:
   traefik-public:
