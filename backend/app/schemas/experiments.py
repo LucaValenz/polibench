@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.models.experiments import Artifacts, CodeInfo, Status
+from app.models.experiments import Artifacts, CodeInfo, ElliotEvaluationInfo, Status
 
 
 class ExperimentBase(BaseModel):
@@ -39,12 +39,21 @@ class ExperimentPublic(BaseModel):
     run_name: str | None = None
     status: Status
     artifacts: Artifacts | None = None
+    elliot_evaluation: ElliotEvaluationInfo | None = None
     training_config: dict[str, Any] | None = None
     seed: int | None = None
     notes: str | None = None
     code: CodeInfo | None = None
     created_at: datetime
     finished_at: datetime | None = None
+
+
+class ElliotSupportedMetric(BaseModel):
+    elliot_name: str
+    polibench_base: str
+    direction: str
+    category: str
+    cutoff_dependent: bool = True
 
 
 class ExperimentSummary(BaseModel):

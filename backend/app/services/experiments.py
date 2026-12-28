@@ -136,6 +136,7 @@ async def create_experiment(
         notes=exp.notes,
         code=exp.code,
         artifacts=exp.artifacts,
+        elliot_evaluation=exp.elliot_evaluation,
         created_at=exp.created_at,
         finished_at=exp.finished_at,
     )
@@ -190,6 +191,7 @@ async def get_experiment_public(experiment_uuid: UUID) -> ExperimentPublic:
         notes=exp.notes,
         code=exp.code,
         artifacts=exp.artifacts,
+        elliot_evaluation=exp.elliot_evaluation,
         created_at=exp.created_at,
         finished_at=exp.finished_at,
     )
