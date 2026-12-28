@@ -35,6 +35,8 @@ export type {
   Status,
   CodeInfo,
   Artifacts,
+  ElliotEvaluationInfo,
+  ElliotSupportedMetric,
   ExperimentPublic,
   ExperimentSummary,
   ExperimentCreate,

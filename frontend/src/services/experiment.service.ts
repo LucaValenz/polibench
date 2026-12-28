@@ -1,5 +1,6 @@
 import axios from 'axios'
 import type {
+  ElliotSupportedMetric,
   ExperimentCreate,
   ExperimentMetrics,
   ExperimentPublic,
@@ -23,6 +24,18 @@ class ExperimentService {
 
   async create(data: ExperimentCreate): Promise<ExperimentPublic> {
     const response = await axios.post(API_URL + 'experiments', data)
+    return response.data
+  }
+
+  async getSupportedElliotMetrics(): Promise<ElliotSupportedMetric[]> {
+    const response = await axios.get(API_URL + 'elliot/metrics')
+    return response.data
+  }
+
+  async evaluateWithElliot(formData: FormData): Promise<ExperimentPublic> {
+    const response = await axios.post(API_URL + 'experiments/evaluate-proxy', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
     return response.data
   }
 

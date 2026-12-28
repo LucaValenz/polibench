@@ -12,6 +12,27 @@ export interface Artifacts {
   predictions_path: string | null
 }
 
+export interface ElliotEvaluationInfo {
+  metrics: string[]
+  cutoffs: number[]
+  relevance_threshold: number
+  split: string
+  recs_filename: string | null
+  train_filename: string | null
+  test_filename: string | null
+  duration_seconds: number | null
+  error_message: string | null
+  log_tail: string | null
+}
+
+export interface ElliotSupportedMetric {
+  elliot_name: string
+  polibench_base: string
+  direction: 'max' | 'min'
+  category: string
+  cutoff_dependent: boolean
+}
+
 export interface ExperimentCreate {
   pipeline_uuid?: string
   dataset_version_uuid?: string
@@ -40,6 +61,7 @@ export interface ExperimentPublic {
   training_config: Record<string, unknown> | null
   code: CodeInfo | null
   artifacts: Artifacts | null
+  elliot_evaluation?: ElliotEvaluationInfo | null
   created_at: string
   finished_at: string | null
 }
